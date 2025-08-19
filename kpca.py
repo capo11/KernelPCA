@@ -4,20 +4,31 @@ import numpy as np
 from sklearn.decomposition import PCA, KernelPCA
 import os
 
-def kernel_matrix(X, gamma=1, n=1000):
+def kernel_matrix(X, gamma=1, n=1000, kernel="rbf", degree=0, alpha=0, c=1):
     # Creates an empty kernel matrix with shape n*n
     kshape = (n,n)
     K = np.zeros(kshape)
-
-    # Computes each entry of the kernel matrix
-    for idx in np.ndindex(kshape):
-        i = idx[0]
-        j = idx[1]
-        diff = X[i] - X[j]
-        # Computes the quadratic norm
-        norm = np.linalg.norm(diff, ord=2)**2
-        # Computes the kernel matrix entry
-        K[idx] = np.exp(-gamma*norm)
+    
+    if kernel=="rbf":
+        # Computes each entry of the kernel matrix
+        for idx in np.ndindex(kshape):
+            i = idx[0]
+            j = idx[1]
+            diff = X[i] - X[j]
+            # Computes the quadratic norm
+            norm = np.linalg.norm(diff, ord=2)**2
+            # Computes the kernel matrix entry
+            K[idx] = np.exp(-gamma*norm)
+    elif kernel=="polynomial":
+        for idx in np.ndindex(kshape):
+            i = idx[0]
+            j = idx[1]
+            K[idx] = ((X[i].T @ X[j]) + c)**degree
+    elif kernel=="sigmoid":
+        for idx in np.ndindex(kshape):
+            i = idx[0]
+            j = idx[1]
+            K[idx] = np.tanh((alpha* (X[i] @ X[j])) + c)
     
     return K
 
@@ -46,15 +57,21 @@ def eigen_decomp(Kprime, n_components=2):
         "components": components,
         "eigenvalues": eigenvalues,
         "eigenvectors": eigenvectors,
-        "explainedVariance": ratio
+        "explainedVariance": ratio,
+        "Kprime": Kprime
     }
 
     return values
 
-def KPCA(X, gamma=1, n_components=2):
-    print("KPCA: Gamma=" + str(gamma))
+def KPCA(X, gamma=1, n_components=2, kernel="rbf", degree=0, alpha=0, c=1):
+    if kernel=="rbf":
+        print("KPCA: Gamma=" + str(gamma))
+    elif kernel=="polynomial":
+        print("KPCA: Degree=" + str(degree) + ", c=" + str(c))
+    elif kernel=="sigmoid":
+        print("KPCA: Alpha=" + str(alpha) + ", c=" + str(c))
     print("Computing Kernel Matrix...")
-    K = kernel_matrix(X, gamma=gamma)
+    K = kernel_matrix(X, gamma=gamma, kernel=kernel, degree=degree, alpha=alpha, c=c)
     print("Centering Kernel Matrix...")
     Kprime = center_kernel(K)
     print("Computing Eigenvalues/Eigenvectors and Extracting Principal Components...")
@@ -86,46 +103,69 @@ def compare_plot(X, PCA_F, KPCA_M, KPCA_F, color):
     plt.show()
     os.system('cls')
 
-def gamma_plot(X, color):
-    # This function takes different values for gamma and computes KPCA for each of them
-    # The function then compares the values obtained by different KPCAs, also comparing their explained variance with 2 PCs
-    gammas = [0.1, 1, 5, 10, 50]
-    # gammas = [10, 20, 30, 40, 50]
+
+
+def parameter_plot(X, color, parameter="gamma", kernel="rbf", alpha=0.1, c=1, degree=1):
+    if parameter=="gamma":
+        parameters = [0.1, 1, 5, 10, 50]
+    elif parameter=="degree":
+        parameters = [1, 2, 3, 4, 5]
+    elif parameter=="alpha":
+        parameters = [0.001, 0.01, 0.1, 0.5, 1]
+    elif parameter=="c":
+        if kernel=="polynomial":
+            parameters = [1, 10, 20, 50, 100]
+        else:
+            parameters = [1, 2, 5, 10, 20]
+    
     valuesArray = []
-    for gamma in gammas:
+    for value in parameters:
         # print(gamma)
-        values = KPCA(X=X, gamma=gamma)
+        if kernel=="rbf":
+            values = KPCA(X=X, kernel=kernel, gamma=value)
+        elif kernel=="polynomial":
+            if parameter=="degree":
+                values = KPCA(X=X, kernel=kernel, degree=value, c=c)
+            elif parameter=="c":
+                values = KPCA(X=X, kernel=kernel, degree=degree, c=value)
+        elif kernel=="sigmoid":
+            if parameter=="alpha":
+                values = KPCA(X=X, kernel=kernel, alpha=value, c=c)
+            elif parameter=="c":
+                values = KPCA(X=X, kernel=kernel, alpha=alpha, c=value)
         os.system('cls')
         valuesArray.append(values)
-    fig, axes = plt.subplots(nrows=2, ncols=3, figsize=(10,5))
+    
+    fig, axes = plt.subplots(nrows=3, ncols=2, figsize=(7,10))
     axes[0][0].scatter(X[:, 0], X[:, 1], c=color, cmap=plt.cm.Spectral)
     axes[0][0].set_title("Original Data")
     axes[0][0].set_xlabel("PC1")
     axes[0][0].set_ylabel("PC2")
     axes[0][1].scatter(valuesArray[0]['components'][:, 0], valuesArray[0]['components'][:, 1], c=color, cmap=plt.cm.Spectral)
-    axes[0][1].set_title("KPCA, Gamma=" + str(gammas[0]) + "\n Variance:" + str(round(valuesArray[0]['explainedVariance'], 3)))
+    axes[0][1].set_title("KPCA, " + str(parameter) + "=" + str(parameters[0]) + "\n Variance:" + str(round(valuesArray[0]['explainedVariance'], 3)))
     axes[0][1].set_xlabel("KPC1")
     axes[0][1].set_ylabel("KPC2")
-    axes[0][2].scatter(valuesArray[1]['components'][:, 0], valuesArray[1]['components'][:, 1], c=color, cmap=plt.cm.Spectral)
-    axes[0][2].set_title("KPCA, Gamma=" + str(gammas[1]) + "\n Variance:" + str(round(valuesArray[1]['explainedVariance'],3)))
-    axes[0][2].set_xlabel("KPC1")
-    axes[0][2].set_ylabel("KPC2")
-    axes[1][0].scatter(valuesArray[2]['components'][:, 0], valuesArray[2]['components'][:, 1], c=color, cmap=plt.cm.Spectral)
-    axes[1][0].set_title("KPCA, Gamma=" + str(gammas[2]) + "\n Variance:" + str(round(valuesArray[2]['explainedVariance'],3)))
+    axes[1][0].scatter(valuesArray[1]['components'][:, 0], valuesArray[1]['components'][:, 1], c=color, cmap=plt.cm.Spectral)
+    axes[1][0].set_title("KPCA, " + str(parameter) + "=" + str(parameters[1]) + "\n Variance:" + str(round(valuesArray[1]['explainedVariance'], 3)))
     axes[1][0].set_xlabel("KPC1")
     axes[1][0].set_ylabel("KPC2")
-    axes[1][1].scatter(valuesArray[3]['components'][:, 0], valuesArray[3]['components'][:, 1], c=color, cmap=plt.cm.Spectral)
-    axes[1][1].set_title("KPCA, Gamma=" + str(gammas[3]) + "\n Variance:" + str(round(valuesArray[3]['explainedVariance'],3)))
+    axes[1][1].scatter(valuesArray[2]['components'][:, 0], valuesArray[2]['components'][:, 1], c=color, cmap=plt.cm.Spectral)
+    axes[1][1].set_title("KPCA, " + str(parameter) + "=" + str(parameters[2]) + "\n Variance:" + str(round(valuesArray[2]['explainedVariance'], 3)))
     axes[1][1].set_xlabel("KPC1")
     axes[1][1].set_ylabel("KPC2")
-    axes[1][2].scatter(valuesArray[4]['components'][:, 0], valuesArray[4]['components'][:, 1], c=color, cmap=plt.cm.Spectral)
-    axes[1][2].set_title("KPCA, Gamma=" + str(gammas[4]) + "\n Variance:" + str(round(valuesArray[4]['explainedVariance'],3)))
-    axes[1][2].set_xlabel("KPC1")
-    axes[1][2].set_ylabel("KPC2")
+    axes[2][0].scatter(valuesArray[3]['components'][:, 0], valuesArray[3]['components'][:, 1], c=color, cmap=plt.cm.Spectral)
+    axes[2][0].set_title("KPCA, " + str(parameter) + "=" + str(parameters[3]) + "\n Variance:" + str(round(valuesArray[3]['explainedVariance'], 3)))
+    axes[2][0].set_xlabel("KPC1")
+    axes[2][0].set_ylabel("KPC2")
+    axes[2][1].scatter(valuesArray[4]['components'][:, 0], valuesArray[4]['components'][:, 1], c=color, cmap=plt.cm.Spectral)
+    axes[2][1].set_title("KPCA, " + str(parameter) + "=" + str(parameters[4]) + "\n Variance:" + str(round(valuesArray[4]['explainedVariance'], 3)))
+    axes[2][1].set_xlabel("KPC1")
+    axes[2][1].set_ylabel("KPC2")
     fig.tight_layout()
     plt.show()
-    
-def explained_variance_plot(eigenvalues):
+
+
+def explained_variance_plot(eigenvalues, gamma):
     # The function creates a plot of all the explained variance ratios with all the possible values for the number of principal components
     # The plot also has a line for the variance explained by KPCA with 2 PCs
     tworatio = np.sum(eigenvalues[:2])/np.sum(eigenvalues)
@@ -134,9 +174,9 @@ def explained_variance_plot(eigenvalues):
         ratio = np.sum(eigenvalues[:i])/np.sum(eigenvalues)
         ratios.append(ratio)
     plt.plot(ratios)
-    plt.suptitle("Explained Variance Plot")
+    plt.suptitle("Explained Variance Plot (Gamma:" + str(gamma) + ")")
     plt.title("Explained Variance with 2 components:" + str(round(tworatio, 3)))
-    plt.xlabel("PC")
+    plt.xlabel("Principal Components")
     plt.ylabel("Explained Variance")
     # plt.xticks(np.arange(0, 1000, 100))
     plt.yticks(np.arange(0, 1, 0.1))
@@ -145,6 +185,7 @@ def explained_variance_plot(eigenvalues):
     plt.grid()
     plt.show()
 
+        
 
 def main():
     # Parameters and Dataset initialization
@@ -169,10 +210,27 @@ def main():
     compare_plot(X, pca_values, kpca_manual_values, kpca_function_values, color)
 
     # Comparing "Manual" KPCA results with different gamma values
-    gamma_plot(X, color)
+    parameter_plot(X, color, "gamma", "rbf")
 
     # Plotting Explained Variance
-    explained_variance_plot(kpca_manual_values['eigenvalues'])
+    explained_variance_plot(kpca_manual_values['eigenvalues'], gamma=gamma)
+
+    kpca_poly = KPCA(X, n_components=n_components, kernel="polynomial", degree=3, c=10)
+    compare_plot(X, pca_values, kpca_poly, kpca_function_values, color)
+    
+    # Comparing "Manual" KPCA results with different degree values
+    parameter_plot(X, color, "degree", "polynomial", c=10)
+    # Comparing "Manual" KPCA results with different c values
+    parameter_plot(X, color, "c", "polynomial", degree=3)
+
+    kpca_sigm = KPCA(X, n_components=n_components, kernel="sigmoid", alpha=0.1, c=10)
+    compare_plot(X, pca_values, kpca_sigm, kpca_function_values, color)
+    
+    # Comparing "Manual" KPCA results with different alpha values
+    parameter_plot(X, color, "alpha", "sigmoid", c=10)
+    # Comparing "Manual" KPCA results with different c values
+    parameter_plot(X, color, "c", "sigmoid", alpha=0.1)
+
 
 
 if __name__ == "__main__":
